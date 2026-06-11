@@ -9,14 +9,19 @@ torch wheel is installed but no CUDA toolkit is present, so
 measurement: read energy_uj before/after running N forward passes,
 repeated S times.
 
+Models are looked up in ../dataset/ML Models/ if the given path does not
+exist as-is, so e.g. `python3 ml_measure.py squeezenet.pt` resolves to
+`../dataset/ML Models/squeezenet.pt`.
+
 Usage: python3 ml_measure.py <model.pt> [S] [N]
 Output: one energy-per-inference value (Joules) per line on stdout.
 """
+import os
 import sys
-import time
 import torch
 
 RAPL_PATH = "/sys/class/powercap/intel-rapl/intel-rapl:0/intel-rapl:0:0/energy_uj"
+DATASET_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "dataset", "ML Models")
 
 
 def read_energy_uj():
@@ -24,12 +29,21 @@ def read_energy_uj():
         return int(f.read())
 
 
+def resolve_model_path(model_path):
+    if os.path.exists(model_path):
+        return model_path
+    candidate = os.path.join(DATASET_DIR, model_path)
+    if os.path.exists(candidate):
+        return candidate
+    raise FileNotFoundError(f"model not found: {model_path} (also tried {candidate})")
+
+
 def main():
     if len(sys.argv) < 2:
         print(f"usage: {sys.argv[0]} <model.pt> [S] [N]", file=sys.stderr)
         return 1
 
-    model_path = sys.argv[1]
+    model_path = resolve_model_path(sys.argv[1])
     S = int(sys.argv[2]) if len(sys.argv) > 2 else 100
     N = int(sys.argv[3]) if len(sys.argv) > 3 else 50
 

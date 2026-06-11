@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 Self-contained Website Fingerprinting demo using the recorded RAPL power
-traces in Traces/*.csv.
+traces in ../dataset/Website Fingerprinting/Traces/*.csv.
 
 The original Website_Fingerprinting.ipynb is a Google Colab notebook tied to
 Google Drive paths and a pretrained cnn_model.h5 that fails to load with the
@@ -29,11 +29,13 @@ from sklearn.metrics import classification_report, confusion_matrix, ConfusionMa
 ROWS_PER_SITE = int(sys.argv[1]) if len(sys.argv) > 1 else 300
 DOWNSAMPLE = int(sys.argv[2]) if len(sys.argv) > 2 else 20
 
+TRACES_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "dataset", "Website Fingerprinting", "Traces")
+
 trace_cols = [f"Trace_{i}" for i in range(1, 10001, DOWNSAMPLE)]
 usecols = ["Website"] + trace_cols
 
 X_parts, y_parts = [], []
-for path in sorted(glob.glob("Traces/*_power_traces.csv")):
+for path in sorted(glob.glob(os.path.join(TRACES_DIR, "*_power_traces.csv"))):
     df = pd.read_csv(path, usecols=usecols, nrows=ROWS_PER_SITE)
     X_parts.append(df[trace_cols].to_numpy(dtype=np.float32))
     y_parts.append(df["Website"].to_numpy())

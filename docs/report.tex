@@ -484,12 +484,15 @@ signatures --- in principle allowing a co-located attacker to fingerprint
 access to its memory.
 
 \begin{quote}
-\textbf{Note:} the large pretrained \texttt{.pt} files (up to 528MB for
-\texttt{vgg16.pt}) are \textbf{not included} in this repository (exceeds
-GitHub's 100MB file limit / would bloat the repo). They are present in the
-original Platypus-main export this repo was derived from; place any
-\texttt{.pt} file from \texttt{torchvision.models} next to
-\texttt{ml\_measure.py} to reproduce additional results.
+\textbf{Note:} the pretrained \texttt{.pt} files (up to 528MB for
+\texttt{vgg16.pt}, $\sim$1.7GB total) live in \texttt{dataset/ML Models/},
+which is \textbf{excluded from git} via \texttt{.gitignore} (exceeds
+GitHub's 100MB file limit / would bloat the repo).
+\texttt{ml\_measure.py} resolves bare model names (e.g.\
+\texttt{squeezenet.pt}) against \texttt{dataset/ML Models/} automatically, so
+the commands above work as-is once that folder is populated. To reproduce
+additional results, place any \texttt{.pt} file from
+\texttt{torchvision.models} into \texttt{dataset/ML Models/}.
 \end{quote}
 
 \clearpage
@@ -549,10 +552,12 @@ side channel exploited at the instruction-level in Ex2/Ex3.
 
 \begin{quote}
 \textbf{Note:} the raw trace CSVs (\texttt{Traces/*.csv}, $\sim$41MB each /
-$\sim$287MB total) and the pretrained \texttt{cnn\_model.h5} (47MB) are
-\textbf{not included} in this repository to keep it small;
-\texttt{fingerprint\_demo.py} requires \texttt{Traces/*.csv} from the
-original Platypus-main export to be placed in this folder to run.
+$\sim$287MB total) and the pretrained \texttt{cnn\_model.h5} (47MB) live in
+\texttt{dataset/Website Fingerprinting/}, which is \textbf{excluded from
+git} via \texttt{.gitignore} to keep the repo small.
+\texttt{fingerprint\_demo.py} reads
+\texttt{dataset/Website Fingerprinting/Traces/*.csv} automatically, so the
+command above works as-is once that folder is populated.
 \end{quote}
 
 \section*{Mitigations}
@@ -592,7 +597,17 @@ remains highly effective (98\% accuracy).
 |-- Add instrusion regression/~~~regression analysis of added-instruction noise\\
 |-- ML Models/~~~~~~~~~~~~~~~~~~~RAPL fingerprinting of CNN inference\\
 |-- Website Fingerprinting/~~~~~~RAPL website fingerprinting (RandomForest demo)\\
+|-- dataset/~~~~~~~~~~~~~~~~~~~~~~large datasets/models (gitignored, see below)\\
+|~~~|-- ML Models/~~~~~~~~~~~~~~~~~~*.pt TorchScript models (\textasciitilde{}1.7GB)\\
+|~~~\`{}-- Website Fingerprinting/~~~~Traces/*.csv + cnn\_model.h5 (\textasciitilde{}330MB)\\
 \`{}-- docs/~~~~~~~~~~~~~~~~~~~~~~~~this report (REPORT.md / report.pdf)
 \end{code}
+
+\textbf{\texttt{dataset/} is excluded from git} (\texttt{.gitignore}) because
+it is far larger than GitHub's per-file/repo limits.
+\texttt{ml\_measure.py} and \texttt{fingerprint\_demo.py} both resolve their
+inputs against \texttt{dataset/...} automatically --- populate that folder
+(see the notes in the ML Models and Website Fingerprinting sections above) to
+reproduce the results end-to-end.
 
 \end{document}

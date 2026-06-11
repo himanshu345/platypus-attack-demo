@@ -366,11 +366,13 @@ Different model architectures produce clearly distinguishable energy signatures 
 in principle allowing a co-located attacker to fingerprint **which ML model** a
 victim is running via RAPL alone, even with no access to its memory.
 
-> **Note:** the large pretrained `.pt` files (up to 528MB for `vgg16.pt`) are
-> **not included in this repository** (exceeds GitHub's 100MB file limit / would
-> bloat the repo). They are present in the original Platypus-main export this repo
-> was derived from; place any `.pt` file from `torchvision.models` next to
-> `ml_measure.py` to reproduce additional results.
+> **Note:** the pretrained `.pt` files (up to 528MB for `vgg16.pt`, ~1.7GB total)
+> live in [`dataset/ML Models/`](../dataset/ML%20Models/), which is **excluded from
+> git** via `.gitignore` (exceeds GitHub's 100MB file limit / would bloat the repo).
+> `ml_measure.py` resolves bare model names (e.g. `squeezenet.pt`) against
+> `dataset/ML Models/` automatically, so the commands above work as-is once that
+> folder is populated. To reproduce additional results, place any `.pt` file from
+> `torchvision.models` into `dataset/ML Models/`.
 
 ---
 
@@ -420,9 +422,11 @@ This is the "macro" endpoint of the same side channel exploited at the
 instruction-level in Ex2/Ex3.
 
 > **Note:** the raw trace CSVs (`Traces/*.csv`, ~41MB each / ~287MB total) and the
-> pretrained `cnn_model.h5` (47MB) are **not included** in this repository to keep it
-> small; `fingerprint_demo.py` requires `Traces/*.csv` from the original
-> Platypus-main export to be placed in this folder to run.
+> pretrained `cnn_model.h5` (47MB) live in
+> [`dataset/Website Fingerprinting/`](../dataset/Website%20Fingerprinting/), which
+> is **excluded from git** via `.gitignore` to keep the repo small.
+> `fingerprint_demo.py` reads `dataset/Website Fingerprinting/Traces/*.csv`
+> automatically, so the command above works as-is once that folder is populated.
 
 ---
 
@@ -460,5 +464,14 @@ instruction-level (Ex2), covert-channel (Ex4), KASLR (Ex5), and SPA on enclave c
 ├── Add instrusion regression/   regression analysis of added-instruction noise
 ├── ML Models/                   RAPL fingerprinting of CNN inference
 ├── Website Fingerprinting/      RAPL website fingerprinting (RandomForest demo)
-└── docs/                        this report (REPORT.md / REPORT.pdf)
+├── dataset/                      large datasets/models (gitignored, see below)
+│   ├── ML Models/                 *.pt TorchScript models (~1.7GB)
+│   └── Website Fingerprinting/    Traces/*.csv + cnn_model.h5 (~330MB)
+└── docs/                         this report (REPORT.md / report.pdf)
 ```
+
+> **`dataset/` is excluded from git** (`.gitignore`) because it is far larger than
+> GitHub's per-file/repo limits. `ml_measure.py` and `fingerprint_demo.py` both
+> resolve their inputs against `dataset/...` automatically — populate that folder
+> (see the Notes in the ML Models and Website Fingerprinting sections above) to
+> reproduce the results end-to-end.

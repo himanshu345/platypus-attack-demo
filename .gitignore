@@ -5,10 +5,8 @@ main
 *.so
 build/
 
-# Large model/data files (not included in this repo)
-*.pt
-*.h5
-Website Fingerprinting/Traces/
+# Large model/data files (too big for GitHub, kept locally only)
+dataset/
 
 # Python
 __pycache__/

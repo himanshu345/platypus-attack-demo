@@ -32,6 +32,23 @@ repo:
 
 See [docs/REPORT.md](docs/REPORT.md) for full details, commands, and plots.
 
+### Dataset folder
+
+The `ML Models` and `Website Fingerprinting` exercises depend on large
+pretrained models / recorded traces (~2GB total) that are **not committed to
+git** (see `.gitignore`). To reproduce those two sections, populate:
+
+```
+dataset/
+├── ML Models/                  # *.pt TorchScript models from torchvision.models
+└── Website Fingerprinting/
+    ├── Traces/                 # <Website>_power_traces.csv files
+    └── cnn_model.h5
+```
+
+`ml_measure.py` and `fingerprint_demo.py` automatically resolve their inputs
+against this `dataset/` folder.
+
 ---
 
 ### What is the Platypus Attack
