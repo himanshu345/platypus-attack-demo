@@ -1,0 +1,21 @@
+# Build artifacts
+main
+*.o
+*.a
+*.so
+build/
+
+# Large model/data files (not included in this repo)
+*.pt
+*.h5
+Website Fingerprinting/Traces/
+
+# Python
+__pycache__/
+*.pyc
+
+# LaTeX build artifacts
+docs/*.aux
+docs/*.log
+docs/*.out
+docs/*.toc

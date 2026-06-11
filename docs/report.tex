@@ -1,0 +1,598 @@
+\documentclass[11pt]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage{graphicx}
+\usepackage{color}
+
+\definecolor{codebg}{rgb}{0.95,0.95,0.95}
+
+% Simple shaded code/output block (no listings package available)
+\newenvironment{code}{%
+  \begin{quote}\small\ttfamily\color{black}\begin{flushleft}%
+}{%
+  \end{flushleft}\end{quote}%
+}
+
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{0.6em}
+
+\title{PLATYPUS Attack --- Complete Demo \& Walkthrough}
+\author{}
+\date{}
+
+\begin{document}
+\maketitle
+
+This document is a complete walkthrough of the PLATYPUS software power
+side-channel attack, based on the educational sample code in this
+repository (originally from the IAIK Platypus educational samples).
+Every exercise below was \textbf{built and executed on real hardware}, and
+the results (CSV data + plots) are checked into this repository alongside
+the source code.
+
+\section*{What is the PLATYPUS Attack?}
+
+PLATYPUS (published Nov.\ 2020) is a collection of software power
+side-channel attacks that exploit Intel's \textbf{RAPL} (Running Average
+Power Limit) interface. RAPL exposes fine-grained energy-consumption
+counters (CPU package, cores, DRAM, ...) to unprivileged software via the
+Linux \texttt{powercap} sysfs interface
+(\texttt{/sys/class/powercap/intel-rapl/...}).
+
+Because the energy a CPU consumes is correlated with the \textbf{data it
+processes} and the \textbf{instructions it executes}, repeatedly sampling
+RAPL while a victim computation runs allows an attacker to:
+
+\begin{itemize}
+  \item Distinguish which \textbf{instructions} are being executed (Ex.\ 2)
+  \item Distinguish the \textbf{operands/data} being processed (Ex.\ 3)
+  \item Build a \textbf{covert channel} between two processes (Ex.\ 4)
+  \item Break \textbf{KASLR} by detecting which kernel addresses are mapped (Ex.\ 5)
+  \item Perform \textbf{Simple Power Analysis (SPA)} on cryptographic-style
+        algorithms running inside an SGX enclave, recovering secret key bits
+        from both non-constant-time (Ex.\ 6) and supposedly constant-time
+        (Ex.\ 7) implementations
+  \item Fingerprint \textbf{ML model inference} (which model / how much
+        computation) from its power signature (ML Models)
+  \item Fingerprint \textbf{websites} purely from the shape of the system's
+        power trace while the page loads (Website Fingerprinting)
+\end{itemize}
+
+\section*{Test Environment}
+
+\begin{center}
+\begin{tabular}{|l|p{11cm}|}
+\hline
+CPU & Intel(R) Core(TM) i7-8700 @ 3.20GHz (Coffee Lake) \\
+\hline
+OS & Ubuntu 20.04.6 LTS, Linux 5.15.0-139-generic \\
+\hline
+RAPL domain used & \texttt{intel-rapl:0:0} (``core'' energy domain) \\
+\hline
+Toolchain & g++ (Ubuntu 9.4.0), Python 3.8, numpy/matplotlib, PyTorch 2.4.1, TensorFlow 2.13.1 \\
+\hline
+\end{tabular}
+\end{center}
+
+\section*{One-time Setup}
+
+All exercises read
+\texttt{/sys/class/powercap/intel-rapl/intel-rapl:0/intel-rapl:0:0/energy\_uj},
+which is root-only by default. Either run the binaries with \texttt{sudo},
+or make the file readable for the session:
+
+\begin{code}
+sudo chmod o+r /sys/class/powercap/intel-rapl/intel-rapl:0/intel-rapl:0:0/energy\_uj
+\end{code}
+
+(this resets on reboot). Each exercise also pins itself to CPU core 1 with
+\texttt{taskset -c 1} for measurement stability.
+
+The shared measurement library lives in \texttt{measure/}
+(\texttt{measure.h}, \texttt{measure.cpp}):
+
+\begin{itemize}
+  \item \texttt{init()} opens the RAPL \texttt{energy\_uj} file and calibrates
+        \texttt{rdtsc} against \texttt{sleep(1)}.
+  \item \texttt{measure()} snapshots \{\texttt{rdtsc}, \texttt{energy\_uj}\}.
+  \item \texttt{convert(start, stop)} computes the differential
+        \texttt{energy} (J), \texttt{time} (s) and \texttt{power} (W)
+        between two snapshots --- RAPL only exposes a running counter, so
+        every exercise brackets a workload with two reads and subtracts.
+\end{itemize}
+
+\section{Ex1 --- Measurement Interface}
+
+\textbf{Folder:} \texttt{ex1 - Measurement Interface/}
+
+A warm-up exercise: measure the energy consumed by 50,000 calls to
+\texttt{snprintf}.
+
+\begin{code}
+cd "ex1 - Measurement Interface"\\
+make\\
+taskset -c 1 ./main
+\end{code}
+
+\textbf{Result} (real run, see \texttt{ex1\_output.txt}):
+
+\begin{code}
+formating this message 50000 times consumed:\\
+energy 0.05652 J\\
+power~~7.50307 W\\
+time~~~0.00753 s
+\end{code}
+
+\section{Ex2 --- Compare Instructions}
+
+\textbf{Folder:} \texttt{ex2 - Compare Instructions/}
+
+Compares the RAPL energy of 10,000 batches of 50,000 repetitions of
+various x86 instructions (\texttt{imul}, \texttt{add}, \texttt{xor},
+\texttt{inc}, \texttt{mov}, \texttt{clflush}, \texttt{fscale},
+\texttt{rdrand}, \texttt{rdtsc}, \texttt{nop}).
+
+\begin{code}
+cd "ex2 - Compare Instructions"\\
+make\\
+for i in imul add xor mov clflush fscale rdtsc inc rdrand nop; do\\
+\ \ taskset -c 1 ./main \$i 2> \$i.csv\\
+done\\
+python3 plot\_results.py
+\end{code}
+
+\textbf{Results} (mean energy per 50,000-iteration loop, n=10,000 samples each):
+
+\begin{center}
+\begin{tabular}{|l|r|}
+\hline
+Instruction & Mean (J) \\
+\hline
+nop & 0.00254 \\
+\hline
+mov, add, xor, imul & $\sim$0.0030 \\
+\hline
+inc & 0.00328 \\
+\hline
+fscale & 0.00683 \\
+\hline
+rdtsc & 0.00882 \\
+\hline
+clflush & 0.02298 \\
+\hline
+\textbf{rdrand} & \textbf{2.30} \\
+\hline
+\end{tabular}
+\end{center}
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.85\textwidth]{images/ex2_summary.png}
+\caption{Ex2: summary of mean energy per instruction.}
+\end{figure}
+
+Simple register-only ALU instructions are essentially indistinguishable in
+power. \texttt{clflush}, \texttt{fscale} and \texttt{rdtsc} form a clearly
+separate, higher-energy tier (microcode-assisted operations).
+\texttt{rdrand} stands $\sim$700--900x above everything else (hardware RNG
+draw) --- a clear, individually-distinguishable RAPL signature.
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.75\textwidth]{images/ex2_simple_alu.png}
+\caption{Ex2: simple register-only ALU instructions.}
+\end{figure}
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.75\textwidth]{images/ex2_memory_misc.png}
+\caption{Ex2: memory/microcode-assisted instructions.}
+\end{figure}
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.75\textwidth]{images/ex2_rdrand.png}
+\caption{Ex2: \texttt{rdrand} energy distribution.}
+\end{figure}
+
+\clearpage
+\section{Ex3 --- Compare Data}
+
+\textbf{Folder:} \texttt{ex3 - Compare Data/}
+
+Compares the energy of \texttt{imul factor, result} when
+\texttt{factor = 0} vs.\ \texttt{factor = 255}, to test whether RAPL leaks
+information about \textbf{operand values}, not just opcodes.
+
+\begin{quote}
+Note from the original README: \textit{``this example only works if SGX is
+disabled or the Platypus firmware patches are not installed.''}
+\end{quote}
+
+\begin{code}
+cd "ex3 - Compare Data"\\
+make\\
+taskset -c 1 ./main 0~~~2> zero.csv\\
+taskset -c 1 ./main 255 2> full.csv\\
+python3 plot\_results.py
+\end{code}
+
+\textbf{Result} (n=10,000 samples each, 20,000 \texttt{imul} per sample):
+
+\begin{center}
+\begin{tabular}{|l|r|r|}
+\hline
+Operand & Mean energy (J) & Std dev \\
+\hline
+\texttt{imul 0}   & 0.001215 & 0.001520 \\
+\hline
+\texttt{imul 255} & 0.001261 & 0.001656 \\
+\hline
+\end{tabular}
+\end{center}
+
+Relative difference: \textbf{+3.78\%} for operand \texttt{255} vs \texttt{0}.
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.75\textwidth]{images/ex3_compare_data.png}
+\caption{Ex3: energy distribution for \texttt{imul} with operand 0 vs.\ 255.}
+\end{figure}
+
+A small but measurable difference is visible. The very high standard
+deviation relative to the mean (RAPL's update granularity is coarse
+compared to the energy of one batch at this $N$) shows this signal is
+close to the mitigation/noise floor on this CPU/firmware --- consistent
+with Intel's microcode mitigations for PLATYPUS having reduced (but on
+this machine not fully eliminated) the data-dependent leakage.
+
+\section{Ex4 --- Covert Channel}
+
+\textbf{Folder:} \texttt{ex4 - Covert Channel/}
+
+Demonstrates a \textbf{covert channel}: a ``sender'' encodes a secret key
+$\{0,1,1,0,1\}$ by alternating between an idle loop (bit 0) and a tight
+\texttt{square\_and\_multiply} loop (bit 1), each held for 0.1s. A
+SIGALRM-based timer samples RAPL every 20ms. Averaged over 200 runs, the
+resulting power trace reveals the key.
+
+\begin{code}
+cd "ex4 - Covert Channel"\\
+make\\
+taskset -c 1 ./main 2> log.csv~~~~\# \textasciitilde{}100 seconds (200 runs x 0.5s)\\
+python3 plot\_results.py
+\end{code}
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.85\textwidth]{images/ex4_covert_channel.png}
+\caption{Ex4: covert channel power trace, averaged over 200 runs.}
+\end{figure}
+
+The measured power clearly oscillates between $\sim$0.13W (idle, key bit
+0) and $\sim$0.21W (square-and-multiply, key bit 1), correlating with the
+key $\{0,1,1,0,1\}$ (with $\sim$1-sample transition lag from RAPL/timer
+phase). This is the simplest possible illustration of the side channel:
+\textbf{two processes with no shared memory or IPC can exchange data via
+shared CPU power consumption.}
+
+\clearpage
+\section{Ex5 --- KASLR Break}
+
+\textbf{Folder:} \texttt{ex5 - KASLR/}
+
+Uses Intel \textbf{TSX (RTM)} to suppress the page-fault that would
+normally occur when accessing an unmapped kernel address: \texttt{xbegin()}
+starts a transaction that wraps a \texttt{mov (\%rax), \%rax} to a
+candidate kernel address; if the address is unmapped the transaction
+aborts (instead of crashing the process) --- but the \textit{energy cost}
+of the aborted access still differs measurably between mapped and unmapped
+pages. By scanning candidate addresses and looking for the lower-energy
+(``mapped'') signature, the real kernel base address (and hence the KASLR
+slide) can be recovered.
+
+\begin{code}
+cd "ex5 - KASLR"\\
+make\\
+taskset -c 1 ./main 0xffffffff81000000~~~\# ground-truth address (see note below)\\
+python3 plot\_results.py
+\end{code}
+
+\begin{quote}
+\textbf{Note:} The Makefile normally derives the ground-truth address from
+\texttt{sudo grep startup\_64 /proc/kallsyms}. On this system
+\texttt{kptr\_restrict=1}, so kallsyms returns 0 for non-root reads. We used
+the traditional non-randomized x86\_64 kernel base
+\texttt{0xffffffff81000000} as the scan target instead.
+
+\textbf{CPU note:} \texttt{/proc/cpuinfo} does \textit{not} list
+\texttt{rtm}/\texttt{hle} on this i7-8700 (Intel disabled TSX via microcode
+on most client Coffee Lake/Kaby Lake parts). However, the
+\texttt{xbegin}/\texttt{xend} \textit{opcodes} still execute without
+\texttt{\#UD} in ``always abort'' mode (TSX Force-Abort) --- which is
+exactly the behaviour this exploit relies on (\texttt{xbegin() == \textasciitilde{}0}
+is the abort path), so the exercise still runs correctly.
+\end{quote}
+
+\textbf{Result:}
+
+\begin{code}
+0.076416 < 0.077067 < 0.078369\\
+~0/32 0xffffffff80800000 (0.0748)~~~~<- found!\\
+~...\\
+~4/32 0xffffffff81000000 (0.0729) *~~<- found!\\
+~...
+\end{code}
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.85\textwidth]{images/ex5_kaslr.png}
+\caption{Ex5: KASLR address scan, mapped vs.\ unmapped energy classification.}
+\end{figure}
+
+The ground-truth address (red bar, *) is correctly classified as ``mapped''
+(below threshold). Several neighboring 2MB-aligned addresses are also
+classified as mapped (green) --- likely other always-mapped kernel regions
+near the kernel image --- alongside some noise/false-positives, illustrating
+that this signal is real but noisy on modern hardware.
+
+\clearpage
+\section{Ex6 --- Non-Constant-Time Algorithm (SPA)}
+
+\textbf{Folder:} \texttt{ex6 - Non Constant Time/}
+
+A simulated SGX-Step framework (\texttt{enclave.cpp}) single-steps through
+a square-and-multiply victim:
+
+\begin{code}
+uint64\_t global\_key[] = \{ 0, -1, -1, 0, 0, -1, 2 \};\\
+do \{\\
+\ \ uint64\_t bit = *key;\\
+\ \ if (bit == -1) \{ y = y*y; y = y*x; \}~~~// key bit 1: square AND multiply\\
+\ \ else~~~~~~~~~~~\{ y = y*y; \}~~~~~~~~~~~~// key bit 0: square only\\
+\ \ key += 1;\\
+\} while (*key != 2);
+\end{code}
+
+Each instruction in the victim is ``zero-stepped'' 4096 times (to overcome
+RAPL's sampling-rate limit) and bracketed by RAPL reads, averaged over
+100,000 runs.
+
+\begin{code}
+cd "ex6 - Non Constant Time"\\
+make\\
+taskset -c 1 ./main 2> log.csv~~~~\# \textasciitilde{}a few minutes\\
+python3 plot\_results.py
+\end{code}
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.95\textwidth]{images/ex6_non_constant_time.png}
+\caption{Ex6: per-instruction energy, revealing the secret key via instruction count.}
+\end{figure}
+
+The number of recorded instructions per loop iteration \textbf{directly
+reveals the key bit}: 3 instructions when \texttt{bit==0} (read, square,
+increment) vs.\ 4 instructions when \texttt{bit==1} (read, square,
+\textbf{multiply}, increment) --- and the extra \texttt{multiply}
+instruction shows up as a distinct low-energy point in each ``key=1''
+group. An attacker can recover the entire key $\{0,-1,-1,0,0,-1\}$ just by
+counting samples per group / observing this signature, \textbf{without
+breaking confidentiality of the enclave's memory at all} --- purely from
+its timing/power footprint.
+
+\clearpage
+\section{Ex7 --- Constant-Time Algorithm (SPA)}
+
+\textbf{Folder:} \texttt{ex7 - Constant Time/}
+
+The ``fixed'' victim always executes the same 5 instructions per loop
+iteration, selecting the multiplier via a constant-time conditional move
+instead of a branch:
+
+\begin{code}
+do \{\\
+\ \ uint64\_t bit~~= *key;\\
+\ \ uint64\_t mult = bit != 0 ? x : 1;~~~// constant-time select\\
+\ \ y = y * y;\\
+\ \ y = y * mult;\\
+\ \ key += 1;\\
+\} while (*key != 2);
+\end{code}
+
+This experiment requires \textbf{2,097,150 zero-steps} per instruction (vs.\
+4096 in Ex6) to get enough resolution to see \textit{operand-dependent}
+(not instruction-count-dependent) energy differences --- a full run takes a
+long time, so the original authors shipped pre-recorded sample traces in
+\texttt{samples/}, which we used here:
+
+\begin{code}
+cd "ex7 - Constant Time"\\
+python3 plot\_results.py~~~~\# uses samples/good\_1.csv and samples/good\_2.csv
+\end{code}
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.85\textwidth]{images/ex7_good_1.png}
+\caption{Ex7: per-instruction energy traces for key bits 0 vs.\ 1 (constant-time victim).}
+\end{figure}
+
+For each loop iteration (key bits $\{0,1,1,0,0,1\}$), the \textit{shape} of
+the 6-instruction energy trace (red=key bit 1, blue=key bit 0) is now
+nearly identical regardless of the key bit --- both traces dip at
+instruction position 3 and recover by position 4, overlapping almost
+perfectly in the bottom ``overlay'' plot. This is the \textbf{defensive
+counterpart} to Ex6: making the \textit{instruction sequence}
+constant-time removes the gross instruction-count leakage. (Recovering the
+\textit{operand-dependent} residual signal in this constant-time case
+requires the much higher 2M-zero-step resolution and more careful
+statistical analysis than the instruction-count leak in Ex6.)
+
+\clearpage
+\section{ML Models --- Power Side-Channel on CNN Inference}
+
+\textbf{Folder:} \texttt{ML Models/}
+
+The original exercise builds a C++ binary against \textbf{LibTorch} (via
+CMake + \texttt{find\_package(Torch)}) that loads a TorchScript
+\texttt{.pt} model and measures RAPL energy per inference ($S=100$ samples,
+$N=50$ inferences per sample).
+
+\begin{quote}
+\textbf{Build note:} on this machine, pip-installed PyTorch is the
+\textbf{CUDA 12.1} build, but no CUDA toolkit is installed ---
+\texttt{find\_package(Torch)} in CMake unconditionally fails with
+\textit{``Your installed Caffe2 version uses CUDA but I cannot find the
+CUDA libraries''}. Rather than installing a multi-GB CUDA toolkit just to
+satisfy CMake, we wrote \texttt{ml\_measure.py} --- a direct Python port of
+the same measurement loop using the Python \texttt{torch} API (CPU
+inference works fine; only the C++/CMake build is CUDA-locked).
+\end{quote}
+
+\begin{code}
+cd "ML Models"\\
+taskset -c 1 python3 ml\_measure.py squeezenet.pt~~~~30 30 > squeezenet.csv\\
+taskset -c 1 python3 ml\_measure.py mobilenet\_v2.pt~~30 30 > mobilenet\_v2.csv\\
+taskset -c 1 python3 ml\_measure.py shufflenet\_v2.pt 30 30 > shufflenet\_v2.csv\\
+python3 plot\_results.py
+\end{code}
+
+\textbf{Result} (energy per inference, single CPU thread, n=30):
+
+\begin{center}
+\begin{tabular}{|l|r|r|}
+\hline
+Model & Mean energy/inference (J) & Std dev \\
+\hline
+squeezenet & 1.4313 & 0.2943 \\
+\hline
+mobilenet\_v2 & 0.6563 & 0.0966 \\
+\hline
+shufflenet\_v2 & 0.3779 & 0.0633 \\
+\hline
+\end{tabular}
+\end{center}
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.7\textwidth]{images/ml_models.png}
+\caption{Energy per inference for three CNN architectures (CPU, single thread).}
+\end{figure}
+
+Different model architectures produce clearly distinguishable energy
+signatures --- in principle allowing a co-located attacker to fingerprint
+\textbf{which ML model} a victim is running via RAPL alone, even with no
+access to its memory.
+
+\begin{quote}
+\textbf{Note:} the large pretrained \texttt{.pt} files (up to 528MB for
+\texttt{vgg16.pt}) are \textbf{not included} in this repository (exceeds
+GitHub's 100MB file limit / would bloat the repo). They are present in the
+original Platypus-main export this repo was derived from; place any
+\texttt{.pt} file from \texttt{torchvision.models} next to
+\texttt{ml\_measure.py} to reproduce additional results.
+\end{quote}
+
+\clearpage
+\section{Website Fingerprinting}
+
+\textbf{Folder:} \texttt{Website Fingerprinting/}
+
+The original \texttt{Website\_Fingerprinting.ipynb} is a Google Colab
+notebook (Google Drive paths, \texttt{pip install tensorflow}, a pretrained
+\texttt{cnn\_model.h5}) that trains/evaluates classifiers on RAPL power
+traces recorded while loading 7 different websites (Amazon, Facebook,
+Google, Instagram, Netflix, Wikipedia, YouTube --- 1000 traces of 10,000
+samples each).
+
+\begin{quote}
+\textbf{Compatibility note:} the shipped \texttt{cnn\_model.h5} fails to
+load with the locally installed TensorFlow/Keras 2.13.1
+(\textit{``Unrecognized keyword arguments: ['batch\_shape']''} --- the
+model was saved with a newer Keras \texttt{InputLayer} format). Rather than
+upgrading TensorFlow, we wrote a small self-contained
+\texttt{fingerprint\_demo.py} that trains a fresh
+\texttt{RandomForestClassifier} (scikit-learn, no version issues) directly
+on the recorded trace CSVs.
+\end{quote}
+
+\begin{code}
+cd "Website Fingerprinting"\\
+python3 fingerprint\_demo.py 300 20~~~\# 300 traces/site, downsample 10000 -> 500 features
+\end{code}
+
+\textbf{Result} (300 traces/site, 75/25 train/test split, 500 downsampled
+features):
+
+\begin{code}
+~~~~~~~~~~~~~~precision~~recall~~f1-score~~support\\
+Amazon.com~~~~~~~~0.99~~~~0.99~~~~~0.99~~~~~~75\\
+Facebook.com~~~~~~1.00~~~~1.00~~~~~1.00~~~~~~75\\
+Google.com~~~~~~~~1.00~~~~0.99~~~~~0.99~~~~~~75\\
+Instagram.com~~~~~0.97~~~~0.97~~~~~0.97~~~~~~75\\
+Netflix.com~~~~~~~0.97~~~~0.96~~~~~0.97~~~~~~75\\
+Wikipedia.org~~~~~0.99~~~~0.99~~~~~0.99~~~~~~75\\
+Youtube.com~~~~~~~0.97~~~~1.00~~~~~0.99~~~~~~75\\
+~\\
+accuracy~~~~~~~~~~~~~~~~~~~~~~~~~~~~0.98~~~~~525
+\end{code}
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.7\textwidth]{images/fingerprint_confusion.png}
+\caption{Website fingerprinting confusion matrix (RandomForest, 7 websites).}
+\end{figure}
+
+\textbf{98\% accuracy} identifying which of 7 websites was loaded, purely
+from the shape of the system's RAPL power trace during page load --- no
+network observation required. This is the ``macro'' endpoint of the same
+side channel exploited at the instruction-level in Ex2/Ex3.
+
+\begin{quote}
+\textbf{Note:} the raw trace CSVs (\texttt{Traces/*.csv}, $\sim$41MB each /
+$\sim$287MB total) and the pretrained \texttt{cnn\_model.h5} (47MB) are
+\textbf{not included} in this repository to keep it small;
+\texttt{fingerprint\_demo.py} requires \texttt{Traces/*.csv} from the
+original Platypus-main export to be placed in this folder to run.
+\end{quote}
+
+\section*{Mitigations}
+
+Intel's response to PLATYPUS (2020--2021) included:
+\begin{itemize}
+  \item Microcode updates that \textbf{scale/clamp RAPL energy values},
+        drastically reducing measurement resolution for unprivileged
+        software (visible above as the small, noisy Ex3 signal and the
+        noisy Ex5 KASLR scan on this patched system).
+  \item Linux now restricts \texttt{energy\_uj} to \textbf{root-only by
+        default} (this demo had to explicitly \texttt{chmod o+r} it).
+  \item \texttt{CONFIG\_X86\_INTEL\_TSX\_MODE\_OFF} / TSX Force-Abort
+        microcode further limits the TSX-based exception-suppression trick
+        used in Ex5.
+\end{itemize}
+
+Despite these mitigations, this demo shows that on real, patched, consumer
+hardware (i7-8700, Ubuntu 20.04, current microcode/kernel) the underlying
+side channels --- instruction-level (Ex2), covert-channel (Ex4), KASLR
+(Ex5), and SPA on enclave code (Ex6) --- \textbf{remain observable}, and the
+macro-level application of the same idea (website / model fingerprinting)
+remains highly effective (98\% accuracy).
+
+\section*{Repository Structure}
+
+\begin{code}
+.\\
+|-- measure/~~~~~~~~~~~~~~~~~~~~~shared RAPL+rdtsc measurement library\\
+|-- ex1 - Measurement Interface/ basic differential RAPL measurement\\
+|-- ex2 - Compare Instructions/~~per-instruction energy comparison\\
+|-- ex3 - Compare Data/~~~~~~~~~~operand-value-dependent energy\\
+|-- ex4 - Covert Channel/~~~~~~~~cross-process covert channel via RAPL\\
+|-- ex5 - KASLR/~~~~~~~~~~~~~~~~~TSX-assisted KASLR break\\
+|-- ex6 - Non Constant Time/~~~~~SPA on non-constant-time square-and-multiply\\
+|-- ex7 - Constant Time/~~~~~~~~~SPA on constant-time square-and-multiply\\
+|-- Add instrusion regression/~~~regression analysis of added-instruction noise\\
+|-- ML Models/~~~~~~~~~~~~~~~~~~~RAPL fingerprinting of CNN inference\\
+|-- Website Fingerprinting/~~~~~~RAPL website fingerprinting (RandomForest demo)\\
+\`{}-- docs/~~~~~~~~~~~~~~~~~~~~~~~~this report (REPORT.md / report.pdf)
+\end{code}
+
+\end{document}

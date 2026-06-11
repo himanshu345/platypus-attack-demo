@@ -1,0 +1,4 @@
+formating this message 50000 times consumed: 
+energy 0.05652 J
+power  7.50307 W
+time   0.00753 s

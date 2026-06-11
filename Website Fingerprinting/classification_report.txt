@@ -1,0 +1,15 @@
+rows_per_site=300 downsample=20 features=500 train=1575 test=525
+
+               precision    recall  f1-score   support
+
+   Amazon.com       0.99      0.99      0.99        75
+ Facebook.com       1.00      1.00      1.00        75
+   Google.com       1.00      0.99      0.99        75
+Instagram.com       0.97      0.97      0.97        75
+  Netflix.com       0.97      0.96      0.97        75
+Wikipedia.org       0.99      0.99      0.99        75
+  Youtube.com       0.97      1.00      0.99        75
+
+     accuracy                           0.98       525
+    macro avg       0.98      0.98      0.98       525
+ weighted avg       0.98      0.98      0.98       525
